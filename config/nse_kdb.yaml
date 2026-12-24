@@ -8,7 +8,7 @@ defaults:
     host: localhost
     port: 5002
     start: "03012022"          # COMMON start/end for every stock (ddmmyyyy, inclusive)
-    end: "20012022"
+    end: "07092022"            # Jan-Sep 7 2022 load (data available to here; common to every stock)
     session_start: "09:15:00"  # IST (= 03:45 UTC)
     session_end: "15:30:00"
     include_session_end: true
@@ -34,7 +34,7 @@ defaults:
     threshold_mode: rolling
     cdf_window: 50
   beta_state:
-    calibration_days_first: 3   # first N trading days after load
+    calibration_days_first: 5   # first 5 trading days only (cheap; rest is out-of-sample filtering)
     observation_col: flow_imbalance
     lower_bound: 0.05
     upper_bound: 0.95

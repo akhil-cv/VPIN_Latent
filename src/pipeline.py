@@ -21,19 +21,35 @@ from typing import Any, Mapping
 import matplotlib.pyplot as plt
 import pandas as pd
 
-from data import load_trades, load_nse_trades_kdb, validate_trades
-from clocks import build_clocks, derive_bucket_params
-from bvc import run_bvc
-from imbalance import run_imbalance
-from beta_state import BetaStateConfig, fit_beta_state
-from plots import (
-    plot_all_symbols,
-    plot_horizon_forecast,
-    plot_legacy_vpin,
-    plot_return_kde,
-    plot_return_ppqq,
-    summarize_returns,
-)
+try:
+    # Package import: ``from src.pipeline import ...`` (notebooks).
+    from .data import load_trades, load_nse_trades_kdb, validate_trades
+    from .clocks import build_clocks, derive_bucket_params
+    from .bvc import run_bvc
+    from .imbalance import run_imbalance
+    from .beta_state import BetaStateConfig, fit_beta_state
+    from .plots import (
+        plot_all_symbols,
+        plot_horizon_forecast,
+        plot_legacy_vpin,
+        plot_return_kde,
+        plot_return_ppqq,
+        summarize_returns,
+    )
+except ImportError:  # Flat import: src/ on sys.path (CLI: python src/run.py).
+    from data import load_trades, load_nse_trades_kdb, validate_trades
+    from clocks import build_clocks, derive_bucket_params
+    from bvc import run_bvc
+    from imbalance import run_imbalance
+    from beta_state import BetaStateConfig, fit_beta_state
+    from plots import (
+        plot_all_symbols,
+        plot_horizon_forecast,
+        plot_legacy_vpin,
+        plot_return_kde,
+        plot_return_ppqq,
+        summarize_returns,
+    )
 
 
 def _json_default(value: Any):
@@ -511,7 +527,7 @@ EXAMPLE_CONFIG = {
         "source": "kdb",
         "symbols": ["RELIANCE"],
         "start": "03012022",
-        "end": "25012022",
+        "end": "07092022",
         "host": "localhost",
         "port": 5002,
         "session_start": "09:15:00",
@@ -543,8 +559,7 @@ EXAMPLE_CONFIG = {
         "cdf_window": 50,
     },
     "beta_state": {
-        "calibration_start_day": "2022-01-03",
-        "calibration_end_day": "2022-01-10",
+        "calibration_days_first": 5,
         "observation_col": "flow_imbalance",
         "lower_bound": 0.05,
         "upper_bound": 0.95,
