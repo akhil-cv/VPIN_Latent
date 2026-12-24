@@ -1,0 +1,110 @@
+# VPIN_Latent multi-stock config (mirrors the VPIN repo split:
+# common defaults + stock list, resolved per symbol by pipeline.load_run_config).
+# Run all:   python src/run.py --config config/nse_kdb.yaml
+# Run subset: python src/run.py --config config/nse_kdb.yaml --symbols RELIANCE,TCS
+defaults:
+  data:
+    source: kdb
+    host: localhost
+    port: 5002
+    start: "03012022"          # COMMON start/end for every stock (ddmmyyyy, inclusive)
+    end: "20012022"
+    session_start: "09:15:00"  # IST (= 03:45 UTC)
+    session_end: "15:30:00"
+    include_session_end: true
+  clocks:
+    intervals: ["1min", "5min", "15min"]
+    derive_bucket_params: true
+    session_minutes_per_day: 375
+    multifractal_base_interval: "1min"
+    multifractal_scales: [1, 5, 15]
+    multifractal_proxy: trade_count
+  bvc:
+    cdf_method: normal
+    volatility_window: 50
+    volatility_min_periods: 20
+    student_t_df: 5.0
+  imbalance:
+    window: 50
+    min_periods: 50
+    reset_daily: false
+    threshold_window: 500       # Stage-8 history window (buckets)
+    threshold_quantile: 0.95
+    threshold_min_periods: 100
+    threshold_mode: rolling
+    cdf_window: 50
+  beta_state:
+    calibration_days_first: 3   # first N trading days after load
+    observation_col: flow_imbalance
+    lower_bound: 0.05
+    upper_bound: 0.95
+    tolerance: 0.10
+    predictive_q_low: 0.01
+    predictive_q_high: 0.99
+    forecast_steps: [1, 5, 15]  # block-anchor horizons in periods
+    min_observations: 10
+    maxiter: 200
+  output:
+    root: result                # per-symbol runs append /<TICKER>
+    save_intermediate: true
+    save_plots: true
+    save_horizon_plots: true
+    save_return_plots: true
+    save_legacy_plot: true
+    display_timezone: Asia/Kolkata
+
+# Stock list copied from C:\GIT\VPIN\NSE_engine\tickers.txt.
+# Per-stock overrides (start/end/calibration_days_first/...) are optional:
+#   - ticker: RELIANCE
+#     start: "03012022"
+symbols:
+  - ADANIENT
+  - ADANIPORTS
+  - APOLLOHOSP
+  - ASIANPAINT
+  - AXISBANK
+  - BAJAJ-AUTO
+  - BAJFINANCE
+  - BAJAJFINSV
+  - BEL
+  - BHARTIARTL
+  - BSE
+  - CIPLA
+  - COALINDIA
+  - DRREDDY
+  - EICHERMOT
+  - ETERNAL
+  - GRASIM
+  - HCLTECH
+  - HDFCBANK
+  - HDFCLIFE
+  - HINDALCO
+  - HINDUNILVR
+  - ICICIBANK
+  - INFY
+  - INDIGO
+  - ITC
+  - JIOFIN
+  - JSWSTEEL
+  - KOTAKBANK
+  - LT
+  - M&M
+  - MARUTI
+  - MAXHEALTH
+  - NESTLEIND
+  - NTPC
+  - ONGC
+  - POWERGRID
+  - RELIANCE
+  - SBILIFE
+  - SHRIRAMFIN
+  - SBIN
+  - SUNPHARMA
+  - TCS
+  - TATACONSUM
+  - TMPV
+  - TATASTEEL
+  - TECHM
+  - TITAN
+  - TRENT
+  - ULTRACEMCO
