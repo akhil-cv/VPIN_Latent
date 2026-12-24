@@ -50,6 +50,7 @@ defaults:
     save_plots: true
     save_horizon_plots: true
     save_return_plots: true
+    save_validation: true
     save_legacy_plot: true
     display_timezone: Asia/Kolkata
 

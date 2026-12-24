@@ -91,6 +91,8 @@ python src/run.py --symbols RELIANCE,TCS --no-horizon-plots
 per-series buckets/BVC/imbalance/Beta parquets, state plots, per-horizon
 forecast plots (36), return-distribution KDE/PP/QQ plots with
 `return_distribution_stats.csv`, legacy VPIN plot, `forecast_evaluation.csv`,
+validation experiments A–D (`validation/expA–expD.csv` via `save_validation`;
+notebook §6 in combined/Phase-2),
 `beta_parameters.json`, `run_summary.json`.
 
 ## Multi-stock configuration

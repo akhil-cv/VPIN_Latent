@@ -810,6 +810,13 @@ Parquet output requires an available engine such as `pyarrow` or `fastparquet`. 
 
 ## 11. End-to-end research validation
 
+The four designed experiments (notebook §6 in the combined and Phase-2 notebooks; CLI CSVs under `output.save_validation`) map onto the checks below:
+
+- **Experiment A — Beta appropriateness:** unconditional fits (Beta vs logistic-normal vs Kumaraswamy: loglik/AIC/KS, tail quantiles, near-boundary frequencies) via `validation.compare_distributions`, plus conditional PIT uniformity/`pit_acf` via `validation.pit_values` using Phase-1 predicted means and calibrated φ.
+- **Experiment B — persistence vs window overlap:** ACF/PACF of $y_t$ and $\Delta y_t$, ACF after slow-mean removal, the $W$-rolling overlap null $(W-k)/W$, and a window sweep recomputing flow at W∈{10,25,50,100,200} (`validation.acf/pacf/window_sweep`). High $y_t$ autocorrelation alone is **not** latent-regime evidence.
+- **Experiment C — static vs AR(1):** comparable one-step Beta log-scores (`validation.one_step_scores`) for constant-mean vs AR(1) predicted means, plus innovation diagnostics (|z|>2 rate vs nominal ~5%, innovation ACF1). EKF Gaussian NLL and exact Beta likelihoods are not directly comparable — use the common scoring rule.
+- **Experiment D — shock vs regime change:** seeded simulations from fitted params (observation-only shock vs sustained latent shift) refiltered via `validation.filter_series` (existing `_ekf_filter`, fixed params); report response/recovery/lag metrics (`validation.scenario_metrics`) and check temporary shocks are not mistaken for regime changes.
+
 An agent must not declare the project validated until the following tests have been run on representative data.
 
 ### A. Data layer
