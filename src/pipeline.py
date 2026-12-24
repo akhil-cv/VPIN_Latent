@@ -38,12 +38,16 @@ try:
     )
     from .validation import (
         acf as _vacf,
+        bootstrap_ks_pvalue,
         compare_distributions,
+        detection_metrics,
         filter_series,
         one_step_scores,
+        oos_static_vs_ar1,
         pacf as _vpacf,
         scenario_metrics,
         simulate_series,
+        simulated_overlap_benchmark,
         window_sweep,
     )
 except ImportError:  # Flat import: src/ on sys.path (CLI: python src/run.py).
@@ -62,12 +66,16 @@ except ImportError:  # Flat import: src/ on sys.path (CLI: python src/run.py).
     )
     from validation import (
         acf as _vacf,
+        bootstrap_ks_pvalue,
         compare_distributions,
+        detection_metrics,
         filter_series,
         one_step_scores,
+        oos_static_vs_ar1,
         pacf as _vpacf,
         scenario_metrics,
         simulate_series,
+        simulated_overlap_benchmark,
         window_sweep,
     )
 
@@ -343,6 +351,11 @@ def run_pipeline(config: Mapping[str, Any]) -> dict[str, Any]:
             _y = _res["flow_imbalance"]
             _comp = compare_distributions(_y)
             _comp.insert(0, "series", _name)
+            _n_boot = int(config.get("output", {}).get("validation_bootstrap_B", 100))
+            _comp["ks_p_boot"] = [
+                bootstrap_ks_pvalue(_y, fam, B=_n_boot, seed=0)["ks_p_boot"]
+                for fam in _comp["family"]
+            ]
             _rows_a.append(_comp)
             _a = _vacf(_y.to_numpy(), 10)
             _ad = _vacf(np.diff(_y.dropna().to_numpy()), 10)
@@ -355,25 +368,44 @@ def run_pipeline(config: Mapping[str, Any]) -> dict[str, Any]:
                 _sw = window_sweep(bvc_results[_name])
                 _sw.insert(0, "series", _name)
                 _rows_sweep.append(_sw)
-            _scores = one_step_scores(_res, float(beta_parameters[_name]["concentration"]))
+            _phi = float(beta_parameters[_name]["concentration"])
+            _scores = oos_static_vs_ar1(
+                _res, _phi, beta_parameters[_name]["calibration_end_day"])
+            _insample = one_step_scores(_res, _phi)
             _z = _res["standardised_innovation"].dropna()
             _rows_c.append({
                 "series": _name, **_scores,
+                "static_logscore_insample_leaked": _insample["static_logscore"],
+                "ar1_logscore_insample": _insample["ar1_logscore"],
                 "frac_abs_std_innov_gt2": float((_z.abs() > 2).mean()) if len(_z) else float("nan"),
                 "innov_acf1": float(_vacf(_z.to_numpy(), 1)[1]) if len(_z) > 2 else float("nan"),
             })
             _p = beta_parameters[_name]
-            for _scen, _kw in (
-                ("shock", dict(shock_at=100, shock_len=2, shock_size=0.30)),
-                ("shift", dict(shift_at=100, shift_size=0.40)),
+            for _scen, _kw, _elen in (
+                ("isolated_shock", dict(shock_at=100, shock_len=1, shock_size=0.30), 1),
+                ("repeated_shocks", dict(shock_at=100, shock_len=2, shock_size=0.30, shock_every=10), 50),
+                ("abrupt_shift", dict(shift_at=100, shift_size=0.40), 90),
+                ("gradual_shift", dict(shift_at=100, shift_size=0.40, shift_ramp_len=30), 90),
             ):
                 _sim_y = simulate_series(_p["level"], _p["rho"], _p["process_var"],
                                          _p["concentration"], n=300, seed=42, **_kw)
                 _sim_f = filter_series(_sim_y, _p["level"], _p["rho"],
                                        _p["process_var"], _p["concentration"])
                 _rows_d.append({"series": _name, "scenario": _scen,
-                                **scenario_metrics(_sim_f, 100, _kw.get("shock_len", 30))})
+                                **scenario_metrics(_sim_f, 100, _elen),
+                                **detection_metrics(_sim_f, 100, _elen)})
+        if "volume_1min" in bvc_results:
+            _bench = simulated_overlap_benchmark(
+                bvc_results["volume_1min"],
+                window=int(imbalance_settings.get("window", 50)),
+                n_sim=int(config.get("output", {}).get("validation_n_sim", 100)),
+            )
+            _bench.insert(0, "series", "volume_1min")
+            _bench.to_csv(_val_dir / "expB_simulated_null.csv", index=False)
         saved["validation"] = {}
+        if "volume_1min" in bvc_results:
+            saved["validation"]["expB_simulated_null.csv"] = str(
+                _val_dir / "expB_simulated_null.csv")
         for _fname, _rows in (
             ("expA_distributions.csv", _rows_a),
             ("expB_persistence.csv", _rows_b),
