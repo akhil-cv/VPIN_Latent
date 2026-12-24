@@ -247,7 +247,7 @@ Important:
 - document whether empty intervals are omitted or retained;
 - do not accidentally carry prices across days.
 
-**Multi-interval construction (current design).** Clocks are built at every configured interval — default `("1min", "5min", "15min")` — crossed with all four clock types, giving 12 series keyed `<clock>_<interval>` (e.g. `volume_15min`), each carried independently through BVC, rolling imbalance and Beta calibration. Intervals-per-day are 375/75/25 for a 375-minute NSE session. Transaction/volume targets are derived per symbol and interval from the first trading day (totals ÷ intervals-per-day, the VPIN data-derived method) unless explicit targets are configured, in which case 1-minute targets are scaled by interval length. The multifractal clock keeps its 1-minute base grid at every interval (so scales 1/5/15 retain their minute meaning) and only its `buckets_per_day` changes (375/75/25).
+**Multi-interval construction (current design).** Clocks are built at every configured interval — default `("1min", "5min", "15min")` — crossed with all four clock types, giving 12 series keyed `<clock>_<interval>` (e.g. `volume_15min`), each carried independently through BVC, rolling imbalance and Beta calibration. Intervals-per-day are 375/75/25 for a 375-minute NSE session. Transaction/volume targets are derived per symbol and interval from the **first trading day only** (totals ÷ intervals-per-day, the VPIN data-derived method) and that day-1 sizing is then held fixed for the entire run/load unless explicit targets are configured, in which case 1-minute targets are scaled by interval length. The multifractal clock keeps its 1-minute base grid at every interval (so scales 1/5/15 retain their minute meaning) and only its `buckets_per_day` changes (375/75/25).
 
 ### 5.2 Transaction clock
 
@@ -547,7 +547,7 @@ Use all valid `flow_imbalance` observations in this date range.
 
 **Critical interpretation rule:** configured lower and upper monitoring bounds `[a,b]` are not used to filter the calibration sample. They are monitoring/interpretation boundaries only.
 
-Parameters are calibrated on the calibration sample, then held fixed while the filter is run sequentially over the supplied series. Do not recalibrate at every timestamp.
+Parameters are calibrated on the calibration sample, then held fixed while the filter is run sequentially over the supplied series. Do not recalibrate at every timestamp. The shipped configs calibrate on the **first 5 trading days** of the load only (`calibration_days_first: 5`, notebook equivalent): the optimiser only ever sees ≤~1,900 buckets per series, and the remaining load (e.g. Feb–Sep) is filtered genuinely out-of-sample with fixed parameters. Calibrating on the full load multiplies optimiser cost by the load/calibration ratio for negligible benefit — do not widen the calibration window without reporting `calibration_observations` per series.
 
 Calibration is **per series**: every clock x interval combination (12 series by default) receives its own parameter set (level, rho, process variance, concentration), calibrated on that series' observations in the calibration window. Within one series, multiple symbols share a parameter set (pooled calibration) — make that explicit in reports, and do not imply per-symbol parameters, or parameters shared across intervals/clocks, unless the implementation has been changed to so.
 
@@ -810,6 +810,13 @@ Parquet output requires an available engine such as `pyarrow` or `fastparquet`. 
 
 ## 11. End-to-end research validation
 
+The four designed experiments (notebook §6 in the combined and Phase-2 notebooks; CLI CSVs under `output.save_validation`) map onto the checks below:
+
+- **Experiment A — Beta appropriateness:** unconditional fits (Beta vs logistic-normal vs Kumaraswamy: loglik/AIC/KS, tail quantiles, near-boundary frequencies) via `validation.compare_distributions`, plus conditional PIT uniformity/`pit_acf` via `validation.pit_values` using Phase-1 predicted means and calibrated φ.
+- **Experiment B — persistence vs window overlap:** ACF/PACF of $y_t$ and $\Delta y_t$, ACF after slow-mean removal, the $W$-rolling overlap null $(W-k)/W$, and a window sweep recomputing flow at W∈{10,25,50,100,200} (`validation.acf/pacf/window_sweep`). High $y_t$ autocorrelation alone is **not** latent-regime evidence.
+- **Experiment C — static vs AR(1):** comparable one-step Beta log-scores (`validation.one_step_scores`) for constant-mean vs AR(1) predicted means, plus innovation diagnostics (|z|>2 rate vs nominal ~5%, innovation ACF1). EKF Gaussian NLL and exact Beta likelihoods are not directly comparable — use the common scoring rule.
+- **Experiment D — shock vs regime change:** seeded simulations from fitted params (observation-only shock vs sustained latent shift) refiltered via `validation.filter_series` (existing `_ekf_filter`, fixed params); report response/recovery/lag metrics (`validation.scenario_metrics`) and check temporary shocks are not mistaken for regime changes.
+
 An agent must not declare the project validated until the following tests have been run on representative data.
 
 ### A. Data layer
@@ -968,7 +975,7 @@ The precise keys depend on the current `pipeline.py` contract. Inspect the imple
 
 For exploratory work, call individual module functions directly. For repeatable runs, call `run_pipeline`. The CLI (`src/run.py`, argparse only) loads a YAML/JSON configuration (see `config/nse_kdb.yaml`) or `EXAMPLE_CONFIG`, applies overrides, and calls the same `run_pipeline` function. Multi-stock files use shared `defaults:` (common start/end dates live there) plus a `symbols:` list (VPIN tickers copied verbatim; optional `tickers_file`); `pipeline.load_run_config` deep-merges defaults with per-symbol overrides into one config per stock, and `pipeline.run_for_symbols` runs each stock independently (own Beta calibration, `result/<TICKER>/` outputs) writing a top-level `manifest.json`, continuing past per-symbol failures unless `fail_fast`; `run_pipeline` itself can persist the full notebook output set (state plots, per-horizon forecast plots, legacy VPIN plot, `forecast_evaluation.csv`) via the `output.save_*` switches, and supports `beta_state.calibration_days_first` as an alternative to explicit calibration dates.
 
-The shipped `vpin_latent.ipynb` uses the staged module calls (load -> derive -> clocks -> BVC -> imbalance -> Beta loop over all 12 series -> plots) with one config cell at the top and a kernelspec pointing at the `pykx` environment; it must execute end-to-end without errors, and its saved outputs (parameter table incl. calibration counts and predictive-bound coverage, plots under `result/plots/`) are part of validation.
+The shipped notebooks are three aligned entry points over the same config (`config/nse_kdb.yaml`, loaded via `pipeline.load_run_config`) and the same module functions — differences are compute placement only, never methodology or outputs: `vpin_latent.ipynb` (combined staged demo for one symbol, constants pulled from the YAML defaults), `vpin_latent_phase1_calibrate.ipynb` (remote: `run_for_symbols` with plots disabled, writing per-ticker bundles under `result/<TICKER>/`), and `vpin_latent_phase2_diagnostics.ipynb` (local: loads one Phase-1 bundle into the identical `beta_results`/`imbalance_results`/`bvc_results` objects and re-runs the identical diagnostic cells; no kdb/`pykx`, no recalibration). Phase-1 outputs (parquets + `beta_parameters.json`) are the contract between phases. The combined notebook must execute end-to-end without errors; its saved outputs are part of validation.
 
 ---
 

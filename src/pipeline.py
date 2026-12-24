@@ -21,19 +21,55 @@ from typing import Any, Mapping
 import matplotlib.pyplot as plt
 import pandas as pd
 
-from data import load_trades, load_nse_trades_kdb, validate_trades
-from clocks import build_clocks, derive_bucket_params
-from bvc import run_bvc
-from imbalance import run_imbalance
-from beta_state import BetaStateConfig, fit_beta_state
-from plots import (
-    plot_all_symbols,
-    plot_horizon_forecast,
-    plot_legacy_vpin,
-    plot_return_kde,
-    plot_return_ppqq,
-    summarize_returns,
-)
+try:
+    # Package import: ``from src.pipeline import ...`` (notebooks).
+    from .data import load_trades, load_nse_trades_kdb, validate_trades
+    from .clocks import build_clocks, derive_bucket_params
+    from .bvc import run_bvc
+    from .imbalance import run_imbalance
+    from .beta_state import BetaStateConfig, fit_beta_state
+    from .plots import (
+        plot_all_symbols,
+        plot_horizon_forecast,
+        plot_legacy_vpin,
+        plot_return_kde,
+        plot_return_ppqq,
+        summarize_returns,
+    )
+    from .validation import (
+        acf as _vacf,
+        compare_distributions,
+        filter_series,
+        one_step_scores,
+        pacf as _vpacf,
+        scenario_metrics,
+        simulate_series,
+        window_sweep,
+    )
+except ImportError:  # Flat import: src/ on sys.path (CLI: python src/run.py).
+    from data import load_trades, load_nse_trades_kdb, validate_trades
+    from clocks import build_clocks, derive_bucket_params
+    from bvc import run_bvc
+    from imbalance import run_imbalance
+    from beta_state import BetaStateConfig, fit_beta_state
+    from plots import (
+        plot_all_symbols,
+        plot_horizon_forecast,
+        plot_legacy_vpin,
+        plot_return_kde,
+        plot_return_ppqq,
+        summarize_returns,
+    )
+    from validation import (
+        acf as _vacf,
+        compare_distributions,
+        filter_series,
+        one_step_scores,
+        pacf as _vpacf,
+        scenario_metrics,
+        simulate_series,
+        window_sweep,
+    )
 
 
 def _json_default(value: Any):
@@ -297,6 +333,59 @@ def run_pipeline(config: Mapping[str, Any]) -> dict[str, Any]:
     _eval_frame.to_csv(_eval_path, index=False)
     saved["forecast_evaluation"] = str(_eval_path)
 
+    # 6c. Optional validation experiments A-D (CSV tables only; figures in notebooks).
+    if config.get("output", {}).get("save_validation", False):
+        _val_dir = output_root / "validation"
+        _val_dir.mkdir(parents=True, exist_ok=True)
+        _rows_a, _rows_b, _rows_c, _rows_d, _rows_sweep = [], [], [], [], []
+        _flow_window = int(imbalance_settings.get("window", 50))
+        for _name, _res in beta_results.items():
+            _y = _res["flow_imbalance"]
+            _comp = compare_distributions(_y)
+            _comp.insert(0, "series", _name)
+            _rows_a.append(_comp)
+            _a = _vacf(_y.to_numpy(), 10)
+            _ad = _vacf(np.diff(_y.dropna().to_numpy()), 10)
+            _rows_b.append({
+                "series": _name, "acf1": _a[1], "acf5": _a[5], "acf10": _a[10],
+                "acf1_diff": _ad[1], "pacf1": _vpacf(_y.to_numpy(), 1)[1],
+                "overlap_null_acf1": max(0.0, (_flow_window - 1) / _flow_window),
+            })
+            if _name in bvc_results:
+                _sw = window_sweep(bvc_results[_name])
+                _sw.insert(0, "series", _name)
+                _rows_sweep.append(_sw)
+            _scores = one_step_scores(_res, float(beta_parameters[_name]["concentration"]))
+            _z = _res["standardised_innovation"].dropna()
+            _rows_c.append({
+                "series": _name, **_scores,
+                "frac_abs_std_innov_gt2": float((_z.abs() > 2).mean()) if len(_z) else float("nan"),
+                "innov_acf1": float(_vacf(_z.to_numpy(), 1)[1]) if len(_z) > 2 else float("nan"),
+            })
+            _p = beta_parameters[_name]
+            for _scen, _kw in (
+                ("shock", dict(shock_at=100, shock_len=2, shock_size=0.30)),
+                ("shift", dict(shift_at=100, shift_size=0.40)),
+            ):
+                _sim_y = simulate_series(_p["level"], _p["rho"], _p["process_var"],
+                                         _p["concentration"], n=300, seed=42, **_kw)
+                _sim_f = filter_series(_sim_y, _p["level"], _p["rho"],
+                                       _p["process_var"], _p["concentration"])
+                _rows_d.append({"series": _name, "scenario": _scen,
+                                **scenario_metrics(_sim_f, 100, _kw.get("shock_len", 30))})
+        saved["validation"] = {}
+        for _fname, _rows in (
+            ("expA_distributions.csv", _rows_a),
+            ("expB_persistence.csv", _rows_b),
+            ("expB_window_sweep.csv", _rows_sweep),
+            ("expC_static_vs_ar1.csv", _rows_c),
+            ("expD_scenarios.csv", _rows_d),
+        ):
+            if _rows:
+                _vpath = _val_dir / _fname
+                pd.concat(_rows, ignore_index=True).to_csv(_vpath, index=False)
+                saved["validation"][_fname] = str(_vpath)
+
     # 7. Save primary figures, one per symbol and clock.
     if config.get("output", {}).get("save_plots", True):
         display_timezone = config["output"].get("display_timezone")
@@ -511,7 +600,7 @@ EXAMPLE_CONFIG = {
         "source": "kdb",
         "symbols": ["RELIANCE"],
         "start": "03012022",
-        "end": "25012022",
+        "end": "07092022",
         "host": "localhost",
         "port": 5002,
         "session_start": "09:15:00",
@@ -543,8 +632,7 @@ EXAMPLE_CONFIG = {
         "cdf_window": 50,
     },
     "beta_state": {
-        "calibration_start_day": "2022-01-03",
-        "calibration_end_day": "2022-01-10",
+        "calibration_days_first": 5,
         "observation_col": "flow_imbalance",
         "lower_bound": 0.05,
         "upper_bound": 0.95,

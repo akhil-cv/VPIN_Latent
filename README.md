@@ -39,9 +39,24 @@ pip install pykx   # only for the kdb data source
 
 ## Notebook quickstart
 
-Open `vpin_latent.ipynb`, set `SYMBOL / START / END` in the config cell
-(dates `ddmmyyyy`), run all cells. Defaults: `RELIANCE`,
-`03012022 -> 05012022` (3 trading days, fast demo).
+Three aligned notebooks (same config source, same functions, same outputs;
+only the compute split differs):
+
+- `vpin_latent.ipynb` — combined single-symbol demo (staged sections).
+- `vpin_latent_phase1_calibrate.ipynb` — **remote**: per-symbol
+  `run_pipeline` (load + clocks + BVC + Stage-8 + Beta calibration on the
+  first 5 trading days), plots disabled; writes the transferable
+  `result/<TICKER>/` bundles. CLI equivalent: `python src/run.py --config
+  config/nse_kdb.yaml --no-plots`.
+- `vpin_latent_phase2_diagnostics.ipynb` — **local**: loads a Phase-1
+  bundle for one ticker (`TICKER` variable; no kdb/`pykx` needed) into the
+  same `beta_results`/`imbalance_results`/`bvc_results` objects and runs
+  the identical diagnostic cells (returns KDE/PP-QQ, forecast evaluation,
+  state/per-horizon/legacy plots).
+
+All three read `config/nse_kdb.yaml` (common dates + symbol list); the
+combined notebook's constants are pulled from the same file so results
+agree across entry points.
 
 ## Script quickstart
 
@@ -76,6 +91,8 @@ python src/run.py --symbols RELIANCE,TCS --no-horizon-plots
 per-series buckets/BVC/imbalance/Beta parquets, state plots, per-horizon
 forecast plots (36), return-distribution KDE/PP/QQ plots with
 `return_distribution_stats.csv`, legacy VPIN plot, `forecast_evaluation.csv`,
+validation experiments A–D (`validation/expA–expD.csv` via `save_validation`;
+notebook §6 in combined/Phase-2),
 `beta_parameters.json`, `run_summary.json`.
 
 ## Multi-stock configuration
@@ -97,8 +114,8 @@ independently (`result/<TICKER>/…`) via the notebook batch cell
   Beta-calibrated **separately** (375/75/25 buckets per day).
 - **Bucket targets**: `clocks.derive_bucket_params=True` derives
   trades-per-bucket and volume-per-bucket per symbol/interval from the
-  first trading day (VPIN method); multifractal keeps a 1min base grid and
-  varies buckets-per-day.
+  first trading day only (VPIN method), held fixed for the entire run;
+  multifractal keeps a 1min base grid and varies buckets-per-day.
 - **Session**: 09:15-15:30 IST inclusive (= 03:45-10:00 UTC, 375 min/day).
 - **Stage-8 threshold**: `imbalance.threshold_window=500`,
   `threshold_quantile=0.95`, `threshold_min_periods=100`,
@@ -107,9 +124,11 @@ independently (`result/<TICKER>/…`) via the notebook batch cell
   episode numbers (VPIN Stage-8B style), computed per symbol × clock ×
   interval — flow extreme relative to the trailing 500 buckets, e.g.
   exogenous volume surges. The flow CDF keeps its own `cdf_window=50`.
-- **Beta**: calibrate once on `calibration_start_day..calibration_end_day`
-  (all valid observations; the `[a,b]` monitoring bounds never filter the
-  calibration sample), then filter with fixed parameters. Outputs include
+- **Beta**: calibrate once on the first 5 trading days
+  (`calibration_days_first: 5`; explicit dates also supported) using all
+  valid observations (the `[a,b]` monitoring bounds never filter the
+  calibration sample), then filter the rest out-of-sample with fixed
+  parameters. Outputs include
   `predicted_mean`, block-anchor forecasts `fc_h1/fc_h5/fc_h15`
   (1/5/15 periods for every series; each horizon resets after its own
   block of actuals),
